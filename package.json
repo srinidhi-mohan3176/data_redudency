@@ -1,0 +1,14 @@
+{
+  "name": "data-redundancy-removal-system",
+  "version": "1.0.0",
+  "description": "A small Express app that classifies incoming records as unique, redundant, or needing manual review before storing them.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "mongodb": "^7.5.0",
+    "uuid": "^9.0.1"
+  }
+}

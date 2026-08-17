@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Data Redundancy Removal System</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --panel-border: #334155;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #6366f1;
+    --accent-hover: #818cf8;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 32px 16px 80px;
+  }
+  .wrap { max-width: 900px; margin: 0 auto; }
+  h1 { font-size: 1.5rem; margin-bottom: 4px; }
+  .subtitle { color: var(--muted); margin-top: 0; margin-bottom: 28px; font-size: 0.95rem; }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius);
+    padding: 20px;
+    margin-bottom: 24px;
+  }
+  .panel h2 {
+    font-size: 1.05rem;
+    margin: 0 0 14px;
+  }
+
+  .field-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .field-row input {
+    flex: 1;
+    padding: 8px 10px;
+    background: #0f172a;
+    border: 1px solid var(--panel-border);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 0.9rem;
+  }
+  .field-row input::placeholder { color: #64748b; }
+  .field-row button.remove {
+    background: transparent;
+    border: 1px solid var(--panel-border);
+    color: var(--muted);
+    border-radius: 6px;
+    cursor: pointer;
+    padding: 0 10px;
+  }
+  .field-row button.remove:hover { color: var(--err); border-color: var(--err); }
+
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+
+  button {
+    border: none;
+    border-radius: 6px;
+    padding: 9px 16px;
+    font-size: 0.9rem;
+    cursor: pointer;
+    font-weight: 500;
+  }
+  button.primary { background: var(--accent); color: white; }
+  button.primary:hover { background: var(--accent-hover); }
+  button.secondary { background: #334155; color: var(--text); }
+  button.secondary:hover { background: #475569; }
+  button.danger { background: transparent; color: var(--err); border: 1px solid var(--err); }
+  button.danger:hover { background: rgba(239, 68, 68, 0.1); }
+  button.ghost { background: transparent; color: var(--muted); border: 1px dashed var(--panel-border); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .result {
+    margin-top: 16px;
+    padding: 14px;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    border: 1px solid transparent;
+    display: none;
+  }
+  .result.show { display: block; }
+  .result.unique, .result.inserted { background: rgba(34,197,94,0.1); border-color: var(--ok); }
+  .result.redundant, .result.rejected { background: rgba(239,68,68,0.1); border-color: var(--err); }
+  .result.false_positive, .result.needs_review { background: rgba(245,158,11,0.1); border-color: var(--warn); }
+  .result .badge {
+    display: inline-block;
+    text-transform: uppercase;
+    font-size: 0.7rem;
+    letter-spacing: 0.04em;
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-bottom: 8px;
+    font-weight: 700;
+  }
+  .result.unique .badge, .result.inserted .badge { background: var(--ok); color: #0f172a; }
+  .result.redundant .badge, .result.rejected .badge { background: var(--err); color: #0f172a; }
+  .result.false_positive .badge, .result.needs_review .badge { background: var(--warn); color: #0f172a; }
+  .result .score { color: var(--muted); }
+  .result .force-row { margin-top: 10px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 0.87rem; }
+  th, td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--panel-border);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 220px;
+  }
+  th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; }
+  tbody tr:hover { background: rgba(255,255,255,0.03); }
+  .empty-state { color: var(--muted); font-size: 0.9rem; padding: 12px 2px; }
+  .table-scroll { overflow-x: auto; }
+
+  .records-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .count-pill {
+    background: #0f172a;
+    border: 1px solid var(--panel-border);
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 0.8rem;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Data Redundancy Removal System</h1>
+  <p class="subtitle">Submit records field-by-field. Each one is checked against the existing dataset before it's stored.</p>
+
+  <div class="panel">
+    <h2>New record</h2>
+    <div id="fieldsContainer"></div>
+    <div class="controls">
+      <button type="button" class="ghost" id="addFieldBtn">+ Add field</button>
+      <button type="button" class="secondary" id="validateBtn">Check only</button>
+      <button type="button" class="primary" id="submitBtn">Submit record</button>
+    </div>
+    <div id="resultBox" class="result"></div>
+  </div>
+
+  <div class="panel">
+    <div class="records-header">
+      <h2 style="margin:0;">Stored records</h2>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <span class="count-pill" id="countPill">0</span>
+        <button type="button" class="danger" id="clearBtn">Clear all</button>
+      </div>
+    </div>
+    <div class="table-scroll">
+      <table id="recordsTable" style="display:none;">
+        <thead><tr id="recordsHead"></tr></thead>
+        <tbody id="recordsBody"></tbody>
+      </table>
+    </div>
+    <div class="empty-state" id="emptyState">No records yet.</div>
+  </div>
+</div>
+
+<script>
+const fieldsContainer = document.getElementById('fieldsContainer');
+const addFieldBtn = document.getElementById('addFieldBtn');
+const validateBtn = document.getElementById('validateBtn');
+const submitBtn = document.getElementById('submitBtn');
+const resultBox = document.getElementById('resultBox');
+const recordsTable = document.getElementById('recordsTable');
+const recordsHead = document.getElementById('recordsHead');
+const recordsBody = document.getElementById('recordsBody');
+const emptyState = document.getElementById('emptyState');
+const countPill = document.getElementById('countPill');
+const clearBtn = document.getElementById('clearBtn');
+
+function addFieldRow(key = '', value = '') {
+  const row = document.createElement('div');
+  row.className = 'field-row';
+  row.innerHTML = `
+    <input type="text" class="key-input" placeholder="Field name (e.g. email)" value="${escapeAttr(key)}" />
+    <input type="text" class="value-input" placeholder="Value" value="${escapeAttr(value)}" />
+    <button type="button" class="remove" title="Remove field">&times;</button>
+  `;
+  row.querySelector('.remove').addEventListener('click', () => row.remove());
+  fieldsContainer.appendChild(row);
+}
+
+function escapeAttr(str) {
+  return String(str).replace(/"/g, '&quot;');
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function collectData() {
+  const data = {};
+  fieldsContainer.querySelectorAll('.field-row').forEach((row) => {
+    const key = row.querySelector('.key-input').value.trim();
+    const value = row.querySelector('.value-input').value;
+    if (key) data[key] = value;
+  });
+  return data;
+}
+
+addFieldBtn.addEventListener('click', () => addFieldRow());
+
+// Start with a couple of blank fields.
+addFieldRow();
+addFieldRow();
+
+function showResult(classification, payload, { showForce } = {}) {
+  resultBox.className = 'result show ' + classification;
+  const scoreLine = typeof payload.similarityScore === 'number'
+    ? `<div class="score">Similarity score: ${payload.similarityScore}${payload.matchedRecordId ? ' &middot; matched record ' + payload.matchedRecordId.slice(0, 8) : ''}</div>`
+    : '';
+  resultBox.innerHTML = `
+    <span class="badge">${classification.replace('_', ' ')}</span>
+    <div>${escapeHtml(payload.message || defaultMessage(classification))}</div>
+    ${scoreLine}
+    ${showForce ? `<div class="force-row"><button type="button" class="secondary" id="forceInsertBtn">Insert anyway</button></div>` : ''}
+  `;
+  if (showForce) {
+    document.getElementById('forceInsertBtn').addEventListener('click', () => submitRecord(true));
+  }
+}
+
+function defaultMessage(classification) {
+  switch (classification) {
+    case 'unique': return 'No similar record found.';
+    case 'inserted': return 'Record inserted.';
+    case 'redundant':
+    case 'rejected': return 'Exact duplicate of an existing record.';
+    case 'false_positive':
+    case 'needs_review': return 'Similar to an existing record — needs review.';
+    default: return '';
+  }
+}
+
+async function validateOnly() {
+  const data = collectData();
+  if (!Object.keys(data).length) return;
+  validateBtn.disabled = true;
+  try {
+    const res = await fetch('/records/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data }),
+    });
+    const payload = await res.json();
+    showResult(payload.classification, payload);
+  } catch (err) {
+    showResult('rejected', { message: 'Request failed: ' + err.message });
+  } finally {
+    validateBtn.disabled = false;
+  }
+}
+
+async function submitRecord(forceInsert = false) {
+  const data = collectData();
+  if (!Object.keys(data).length) return;
+  submitBtn.disabled = true;
+  try {
+    const res = await fetch('/records', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data, forceInsert }),
+    });
+    const payload = await res.json();
+
+    if (res.status === 201) {
+      showResult('inserted', payload);
+      await loadRecords();
+    } else if (res.status === 202) {
+      showResult('needs_review', payload, { showForce: true });
+    } else if (res.status === 409) {
+      showResult('rejected', payload);
+    } else {
+      showResult('rejected', { message: payload.error || 'Unexpected error.' });
+    }
+  } catch (err) {
+    showResult('rejected', { message: 'Request failed: ' + err.message });
+  } finally {
+    submitBtn.disabled = false;
+  }
+}
+
+validateBtn.addEventListener('click', validateOnly);
+submitBtn.addEventListener('click', () => submitRecord(false));
+
+clearBtn.addEventListener('click', async () => {
+  if (!confirm('Delete all stored records?')) return;
+  await fetch('/records', { method: 'DELETE' });
+  await loadRecords();
+});
+
+async function loadRecords() {
+  const res = await fetch('/records');
+  const records = await res.json();
+
+  countPill.textContent = records.length;
+
+  if (!records.length) {
+    recordsTable.style.display = 'none';
+    emptyState.style.display = 'block';
+    return;
+  }
+
+  emptyState.style.display = 'none';
+  recordsTable.style.display = 'table';
+
+  const cols = Array.from(
+    records.reduce((set, r) => {
+      Object.keys(r).forEach((k) => {
+        if (k !== '__hash') set.add(k);
+      });
+      return set;
+    }, new Set())
+  );
+
+  recordsHead.innerHTML = cols.map((c) => `<th>${escapeHtml(c)}</th>`).join('');
+  recordsBody.innerHTML = records.map((r) => `
+    <tr>${cols.map((c) => `<td title="${escapeAttr(r[c] ?? '')}">${escapeHtml(r[c] ?? '')}</td>`).join('')}</tr>
+  `).join('');
+}
+
+loadRecords();
+</script>
+</body>
+</html>
